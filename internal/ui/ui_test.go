@@ -1,0 +1,94 @@
+// ABOUTME: Unit tests for UI utility functions: duration parsing and formatting.
+// ABOUTME: Covers the human-readable duration parser used in the manual entry form.
+
+package ui
+
+import (
+	"testing"
+	"time"
+)
+
+func TestParseDuration_Valid(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected time.Duration
+	}{
+		{"1h", time.Hour},
+		{"30m", 30 * time.Minute},
+		{"90s", 90 * time.Second},
+		{"1h30m", 90 * time.Minute},
+		{"2h15m30s", 2*time.Hour + 15*time.Minute + 30*time.Second},
+		{"45m", 45 * time.Minute},
+		{"1h0m", time.Hour},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.input, func(t *testing.T) {
+			got, err := parseDuration(tc.input)
+			if err != nil {
+				t.Fatalf("unexpected error for %q: %v", tc.input, err)
+			}
+			if got != tc.expected {
+				t.Errorf("parseDuration(%q) = %v, want %v", tc.input, got, tc.expected)
+			}
+		})
+	}
+}
+
+func TestParseDuration_Invalid(t *testing.T) {
+	cases := []string{
+		"",
+		"abc",
+		"0m",
+		"-1h",
+	}
+	for _, input := range cases {
+		input := input
+		t.Run(input, func(t *testing.T) {
+			_, err := parseDuration(input)
+			if err == nil {
+				t.Errorf("expected error for %q, got nil", input)
+			}
+		})
+	}
+}
+
+func TestFormatDuration_Hours(t *testing.T) {
+	d := 2*time.Hour + 5*time.Minute + 3*time.Second
+	got := formatDuration(d)
+	if got != "2:05:03" {
+		t.Errorf("formatDuration(%v) = %q, want %q", d, got, "2:05:03")
+	}
+}
+
+func TestFormatDuration_MinutesOnly(t *testing.T) {
+	d := 45*time.Minute + 7*time.Second
+	got := formatDuration(d)
+	if got != "45:07" {
+		t.Errorf("formatDuration(%v) = %q, want %q", d, got, "45:07")
+	}
+}
+
+func TestFormatDuration_Zero(t *testing.T) {
+	got := formatDuration(0)
+	if got != "0:00" {
+		t.Errorf("formatDuration(0) = %q, want %q", got, "0:00")
+	}
+}
+
+func TestTruncate_Short(t *testing.T) {
+	if got := truncate("hello", 10); got != "hello" {
+		t.Errorf("truncate short: got %q", got)
+	}
+}
+
+func TestTruncate_Long(t *testing.T) {
+	got := truncate("hello world", 8)
+	if len([]rune(got)) != 8 {
+		t.Errorf("truncate long: expected len 8, got %q (len %d)", got, len([]rune(got)))
+	}
+	if got[len(got)-3:] != "…" {
+		t.Errorf("truncate long: expected trailing …, got %q", got)
+	}
+}
