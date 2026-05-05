@@ -24,6 +24,11 @@ type Store struct {
 	dir string
 }
 
+// Dir returns the store's root data directory.
+func (s *Store) Dir() string {
+	return s.dir
+}
+
 // New creates a Store rooted at dir, creating the directory if it does not exist.
 func New(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {

@@ -89,6 +89,9 @@ func (m Model) handleEntriesKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keys.New):
 		m.openEntryForm()
 
+	case key.Matches(msg, keys.Report):
+		return m, m.buildGenerateReportCmd()
+
 	case key.Matches(msg, keys.Start):
 		if m.timer != nil {
 			m.setStatus("A timer is already running. Stop it first (space).", true)
@@ -176,6 +179,32 @@ func (m *Model) buildStartTimerFn() func(values []string) tea.Msg {
 			return errMsg{err}
 		}
 		return timerStartedMsg{timer: t}
+	}
+}
+
+func (m *Model) buildGenerateReportCmd() tea.Cmd {
+	return func() tea.Msg {
+		if m.selectedProjectIdx >= len(m.projects) {
+			return errMsg{fmt.Errorf("no project selected")}
+		}
+		if m.reportGenerator == nil {
+			return errMsg{fmt.Errorf("report generator is not configured")}
+		}
+		if m.browserOpener == nil {
+			return errMsg{fmt.Errorf("browser opener is not configured")}
+		}
+
+		project := m.projects[m.selectedProjectIdx]
+		entries := domain.EntriesForProject(m.entries, project.ID)
+
+		path, err := m.reportGenerator.GenerateProjectReport(project, entries)
+		if err != nil {
+			return errMsg{err}
+		}
+		if err := m.browserOpener.Open(path); err != nil {
+			return errMsg{err}
+		}
+		return reportGeneratedMsg{path: path}
 	}
 }
 

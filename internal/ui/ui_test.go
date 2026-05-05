@@ -18,11 +18,32 @@ type recordingNotifier struct {
 	body  string
 }
 
+type recordingReporter struct {
+	path    string
+	project domain.Project
+	entries []domain.TimeEntry
+}
+
+type recordingBrowser struct {
+	path string
+}
+
 var _ notify.Notifier = (*recordingNotifier)(nil)
 
 func (n *recordingNotifier) Notify(title, body string) error {
 	n.title = title
 	n.body = body
+	return nil
+}
+
+func (r *recordingReporter) GenerateProjectReport(project domain.Project, entries []domain.TimeEntry) (string, error) {
+	r.project = project
+	r.entries = append([]domain.TimeEntry(nil), entries...)
+	return r.path, nil
+}
+
+func (b *recordingBrowser) Open(path string) error {
+	b.path = path
 	return nil
 }
 
@@ -69,6 +90,62 @@ func TestParseDuration_Invalid(t *testing.T) {
 				t.Errorf("expected error for %q, got nil", input)
 			}
 		})
+	}
+}
+
+func TestHandleEntriesKey_ReportReturnsCmd(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	m := Model{
+		view:     viewEntries,
+		store:    store,
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+	}
+
+	updated, cmd := m.handleEntriesKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	if cmd == nil {
+		t.Fatal("expected report command")
+	}
+	next := updated.(Model)
+	if next.view != viewEntries {
+		t.Fatalf("expected to remain in entries view, got %v", next.view)
+	}
+}
+
+func TestBuildGenerateReportCmd_GeneratesAndOpensReport(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	reporter := &recordingReporter{path: "/tmp/report.html"}
+	browser := &recordingBrowser{}
+	m := Model{
+		store:           store,
+		projects:        []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		entries:         []domain.TimeEntry{{ID: "entry-1", ProjectID: "proj-1", Task: "Review PR", DurationSeconds: 3600}},
+		reportGenerator: reporter,
+		browserOpener:   browser,
+	}
+
+	msg := m.buildGenerateReportCmd()()
+	reportMsg, ok := msg.(reportGeneratedMsg)
+	if !ok {
+		t.Fatalf("expected reportGeneratedMsg, got %T", msg)
+	}
+	if reportMsg.path != "/tmp/report.html" {
+		t.Fatalf("unexpected report path: %q", reportMsg.path)
+	}
+	if reporter.project.Name != "Alpha" {
+		t.Fatalf("unexpected project passed to reporter: %#v", reporter.project)
+	}
+	if len(reporter.entries) != 1 || reporter.entries[0].Task != "Review PR" {
+		t.Fatalf("unexpected entries passed to reporter: %#v", reporter.entries)
+	}
+	if browser.path != "/tmp/report.html" {
+		t.Fatalf("unexpected browser path: %q", browser.path)
 	}
 }
 

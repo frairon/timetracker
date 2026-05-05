@@ -10,10 +10,20 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/frairon/timetracker/internal/browser"
 	"github.com/frairon/timetracker/internal/domain"
 	"github.com/frairon/timetracker/internal/notify"
+	"github.com/frairon/timetracker/internal/report"
 	"github.com/frairon/timetracker/internal/storage"
 )
+
+type reportGenerator interface {
+	GenerateProjectReport(project domain.Project, entries []domain.TimeEntry) (string, error)
+}
+
+type browserOpener interface {
+	Open(path string) error
+}
 
 // viewID identifies the currently active view.
 type viewID int
@@ -42,6 +52,9 @@ type Model struct {
 	view   viewID
 	store  *storage.Store
 	notify notify.Notifier
+
+	reportGenerator reportGenerator
+	browserOpener   browserOpener
 
 	// Data
 	projects []domain.Project
@@ -89,12 +102,14 @@ func New(store *storage.Store, notifier notify.Notifier) (Model, error) {
 		return Model{}, fmt.Errorf("load timer: %w", err)
 	}
 	return Model{
-		view:     viewProjects,
-		store:    store,
-		notify:   notifier,
-		projects: projects,
-		entries:  entries,
-		timer:    timer,
+		view:            viewProjects,
+		store:           store,
+		notify:          notifier,
+		reportGenerator: report.Writer{Dir: store.Dir()},
+		browserOpener:   browser.SystemOpener{},
+		projects:        projects,
+		entries:         entries,
+		timer:           timer,
 	}, nil
 }
 
@@ -147,6 +162,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.view = viewEntries
 		m.setStatus(fmt.Sprintf("Timer stopped — %s logged.", formatSeconds(msg.entry.DurationSeconds)), false)
 		_ = m.notify.Notify("tt — timer stopped", fmt.Sprintf("%s: %s", m.projectName(msg.entry.ProjectID), formatSeconds(msg.entry.DurationSeconds)))
+		return m, nil
+
+	case reportGeneratedMsg:
+		m.setStatus(fmt.Sprintf("Report generated: %s", msg.path), false)
 		return m, nil
 
 	case projectDeletedMsg:
@@ -244,7 +263,7 @@ func (m Model) renderFooter() string {
 	case viewProjects:
 		hint = "↑/↓ navigate  •  enter open  •  n new  •  d delete  •  ? help  •  q quit"
 	case viewEntries:
-		hint = "↑/↓ navigate  •  n new entry  •  s start with task  •  space stop  •  d delete  •  esc back  •  q quit"
+		hint = "↑/↓ navigate  •  n new entry  •  s start with task  •  r report  •  space stop  •  d delete  •  esc back  •  q quit"
 	case viewProjectForm, viewEntryForm, viewTimerForm:
 		hint = "tab next field  •  enter submit  •  esc cancel"
 	case viewConfirmDelete:

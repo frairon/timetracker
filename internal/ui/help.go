@@ -35,6 +35,7 @@ func (m Model) renderHelp() string {
 			title: "Time Entries",
 			rows: [][2]string{
 				{"n", "new manual entry with task"},
+				{"r", "generate HTML report"},
 				{"s", "start timer with task"},
 				{"space", "stop running timer"},
 				{"d", "delete selected entry"},

@@ -130,6 +130,7 @@ Press `?` to open the built-in keybinding reference.
 ### Entries View
 
 - `n`: add a manual time entry
+- `r`: generate an HTML report for the selected project and open it in your browser
 - `s`: start a timer for the selected project by entering a task
 - `Space`: stop the running timer
 - `d`: delete the selected entry
@@ -172,6 +173,21 @@ On macOS, the app also sends a desktop notification when the timer stops.
 3. Enter the task.
 4. Enter a duration.
 5. Press `Enter` to save.
+
+### Generate a Project Report
+
+1. Open a project.
+2. Press `r`.
+3. Wait for the report to be generated.
+4. Your default browser opens the generated static HTML page automatically.
+
+Reports are written to the application's data directory under:
+
+```text
+reports/
+```
+
+Each report is a single self-contained HTML file for the currently selected project.
 
 ### Delete a Project
 

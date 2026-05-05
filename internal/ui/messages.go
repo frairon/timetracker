@@ -34,3 +34,7 @@ type timerStoppedMsg struct {
 	entry domain.TimeEntry
 	all   []domain.TimeEntry
 }
+
+type reportGeneratedMsg struct {
+	path string
+}

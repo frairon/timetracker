@@ -11,6 +11,7 @@ type keyMap struct {
 	Select  key.Binding
 	New     key.Binding
 	Delete  key.Binding
+	Report  key.Binding
 	Start   key.Binding
 	Stop    key.Binding
 	Back    key.Binding
@@ -39,6 +40,10 @@ var keys = keyMap{
 	Delete: key.NewBinding(
 		key.WithKeys("d"),
 		key.WithHelp("d", "delete"),
+	),
+	Report: key.NewBinding(
+		key.WithKeys("r"),
+		key.WithHelp("r", "report"),
 	),
 	Start: key.NewBinding(
 		key.WithKeys("s"),
