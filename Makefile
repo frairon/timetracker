@@ -9,8 +9,9 @@ build:
 test:
 	go test ./... -v
 
-run: build
-	./$(BINARY)
+run:
+	go run cmd/tt/main.go
+	
 
 clean:
 	rm -f $(BINARY)

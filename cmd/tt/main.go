@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -46,6 +47,7 @@ func dataDir() string {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		log.Printf("error finding user home directory: %v", err)
 		return ".timetracker"
 	}
 	return filepath.Join(home, ".timetracker")

@@ -23,6 +23,7 @@ const (
 	viewEntries
 	viewProjectForm
 	viewEntryForm
+	viewTimerForm
 	viewConfirmDelete
 	viewHelp
 )
@@ -58,6 +59,7 @@ type Model struct {
 
 	// Form overlay
 	formTitle    string
+	formLabels   []string
 	formInputs   []textinput.Model
 	formFocusIdx int
 	formSubmit   func(values []string) tea.Msg
@@ -136,6 +138,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.timer = &msg.timer
 		m.view = viewEntries
 		m.setStatus("Timer started.", false)
+		_ = m.notify.Notify("tt — timer started", fmt.Sprintf("%s: %s", m.projectName(msg.timer.ProjectID), msg.timer.Task))
 		return m, nil
 
 	case timerStoppedMsg:
@@ -175,7 +178,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleProjectsKey(msg)
 		case viewEntries:
 			return m.handleEntriesKey(msg)
-		case viewProjectForm, viewEntryForm:
+		case viewProjectForm, viewEntryForm, viewTimerForm:
 			return m.handleFormKey(msg)
 		case viewConfirmDelete:
 			return m.handleConfirmKey(msg)
@@ -206,7 +209,7 @@ func (m Model) View() string {
 		body = m.renderProjects()
 	case viewEntries:
 		body = m.renderEntries()
-	case viewProjectForm, viewEntryForm:
+	case viewProjectForm, viewEntryForm, viewTimerForm:
 		body = m.renderForm()
 	case viewConfirmDelete:
 		body = m.renderConfirm()
@@ -241,8 +244,8 @@ func (m Model) renderFooter() string {
 	case viewProjects:
 		hint = "↑/↓ navigate  •  enter open  •  n new  •  d delete  •  ? help  •  q quit"
 	case viewEntries:
-		hint = "↑/↓ navigate  •  n new entry  •  s start  •  space stop  •  d delete  •  esc back  •  q quit"
-	case viewProjectForm, viewEntryForm:
+		hint = "↑/↓ navigate  •  n new entry  •  s start with task  •  space stop  •  d delete  •  esc back  •  q quit"
+	case viewProjectForm, viewEntryForm, viewTimerForm:
 		hint = "tab next field  •  enter submit  •  esc cancel"
 	case viewConfirmDelete:
 		hint = "y confirm  •  n/esc cancel"

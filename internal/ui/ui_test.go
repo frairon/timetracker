@@ -6,7 +6,25 @@ package ui
 import (
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/frairon/timetracker/internal/domain"
+	"github.com/frairon/timetracker/internal/notify"
+	"github.com/frairon/timetracker/internal/storage"
 )
+
+type recordingNotifier struct {
+	title string
+	body  string
+}
+
+var _ notify.Notifier = (*recordingNotifier)(nil)
+
+func (n *recordingNotifier) Notify(title, body string) error {
+	n.title = title
+	n.body = body
+	return nil
+}
 
 func TestParseDuration_Valid(t *testing.T) {
 	cases := []struct {
@@ -90,5 +108,79 @@ func TestTruncate_Long(t *testing.T) {
 	}
 	if got[len(got)-3:] != "…" {
 		t.Errorf("truncate long: expected trailing …, got %q", got)
+	}
+}
+
+func TestHandleEntriesKey_StartOpensTimerForm(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	m := Model{
+		view:     viewEntries,
+		store:    store,
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+	}
+
+	updated, cmd := m.handleEntriesKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if cmd != nil {
+		t.Fatal("expected no command when opening timer form")
+	}
+	next := updated.(Model)
+	if next.view != viewTimerForm {
+		t.Fatalf("expected timer form view, got %v", next.view)
+	}
+	if next.formTitle == "" {
+		t.Fatal("expected timer form title to be set")
+	}
+	if len(next.formLabels) != 1 || next.formLabels[0] != "Task" {
+		t.Fatalf("expected timer form task label, got %#v", next.formLabels)
+	}
+}
+
+func TestBuildStartTimerFn_RejectsEmptyTask(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	m := Model{
+		store:    store,
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+	}
+
+	msg := m.buildStartTimerFn()([]string{""})
+	errMsg, ok := msg.(errMsg)
+	if !ok {
+		t.Fatalf("expected errMsg, got %T", msg)
+	}
+	if errMsg.err == nil {
+		t.Fatal("expected non-nil error")
+	}
+}
+
+func TestUpdate_TimerStartedSendsNotification(t *testing.T) {
+	notifier := &recordingNotifier{}
+	m := Model{
+		notify:   notifier,
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+	}
+
+	timer, err := domain.NewActiveTimer("proj-1", "review PR", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("failed to create timer: %v", err)
+	}
+
+	updated, _ := m.Update(timerStartedMsg{timer: timer})
+	next := updated.(Model)
+	if next.timer == nil {
+		t.Fatal("expected timer to be set")
+	}
+	if notifier.title != "tt — timer started" {
+		t.Fatalf("unexpected notification title: %q", notifier.title)
+	}
+	if notifier.body != "Alpha: review PR" {
+		t.Fatalf("unexpected notification body: %q", notifier.body)
 	}
 }

@@ -37,13 +37,8 @@ func (m Model) renderForm() string {
 
 	for i, inp := range m.formInputs {
 		label := ""
-		if len(m.formInputs) > 1 {
-			switch i {
-			case 0:
-				label = "Description"
-			case 1:
-				label = "Duration (e.g. 1h30m, 45m, 2h)"
-			}
+		if i < len(m.formLabels) {
+			label = m.formLabels[i]
 		}
 		if label != "" {
 			lines = append(lines, styleInputLabel.Render(label))

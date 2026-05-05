@@ -103,6 +103,7 @@ func (m Model) handleProjectsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) openProjectForm() {
 	m.formTitle = "New Project"
+	m.formLabels = []string{"Project name"}
 	m.formInputs = newInputs([]inputSpec{
 		{placeholder: "Project name…", charLimit: 100},
 	})

@@ -4,6 +4,7 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,8 +105,45 @@ func TestStore_SaveAndLoadEntries_RoundTrip(t *testing.T) {
 	if len(loaded) != 2 {
 		t.Fatalf("expected 2 entries, got %d", len(loaded))
 	}
+	if loaded[0].Task != e1.Task {
+		t.Errorf("entry 0 task mismatch: got %q, want %q", loaded[0].Task, e1.Task)
+	}
 	if loaded[0].DurationSeconds != e1.DurationSeconds {
 		t.Errorf("entry 0 duration mismatch: got %d", loaded[0].DurationSeconds)
+	}
+}
+
+func TestStore_LoadEntries_LegacyDescriptionField(t *testing.T) {
+	dir := t.TempDir()
+	s, err := storage.New(dir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	legacy := []map[string]any{{
+		"id":               "entry-1",
+		"project_id":       "proj-1",
+		"description":      "legacy task",
+		"start_time":       time.Now().UTC().Format(time.RFC3339),
+		"duration_seconds": 600,
+	}}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("failed to marshal legacy data: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "entries.json"), data, 0600); err != nil {
+		t.Fatalf("failed to seed legacy entries file: %v", err)
+	}
+
+	loaded, err := s.LoadEntries()
+	if err != nil {
+		t.Fatalf("LoadEntries failed: %v", err)
+	}
+	if len(loaded) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(loaded))
+	}
+	if loaded[0].Task != "legacy task" {
+		t.Errorf("expected legacy description to load into task, got %q", loaded[0].Task)
 	}
 }
 
@@ -126,7 +164,10 @@ func TestStore_SaveAndLoadActiveTimer_RoundTrip(t *testing.T) {
 	s := tempStore(t)
 
 	start := time.Now().UTC().Truncate(time.Second)
-	timer := domain.NewActiveTimer("proj-abc", start)
+	timer, err := domain.NewActiveTimer("proj-abc", "pairing", start)
+	if err != nil {
+		t.Fatalf("NewActiveTimer failed: %v", err)
+	}
 
 	if err := s.SaveActiveTimer(&timer); err != nil {
 		t.Fatalf("SaveActiveTimer failed: %v", err)
@@ -142,6 +183,9 @@ func TestStore_SaveAndLoadActiveTimer_RoundTrip(t *testing.T) {
 	if loaded.ProjectID != timer.ProjectID {
 		t.Errorf("ProjectID mismatch: got %q", loaded.ProjectID)
 	}
+	if loaded.Task != timer.Task {
+		t.Errorf("Task mismatch: got %q, want %q", loaded.Task, timer.Task)
+	}
 	if !loaded.StartedAt.Equal(timer.StartedAt) {
 		t.Errorf("StartedAt mismatch: got %v, want %v", loaded.StartedAt, timer.StartedAt)
 	}
@@ -151,7 +195,10 @@ func TestStore_ClearActiveTimer(t *testing.T) {
 	s := tempStore(t)
 
 	start := time.Now().UTC()
-	timer := domain.NewActiveTimer("proj-1", start)
+	timer, err := domain.NewActiveTimer("proj-1", "cleanup", start)
+	if err != nil {
+		t.Fatalf("NewActiveTimer failed: %v", err)
+	}
 	_ = s.SaveActiveTimer(&timer)
 
 	if err := s.ClearActiveTimer(); err != nil {
@@ -164,6 +211,37 @@ func TestStore_ClearActiveTimer(t *testing.T) {
 	}
 	if loaded != nil {
 		t.Errorf("expected nil after clear, got %+v", loaded)
+	}
+}
+
+func TestStore_LoadActiveTimer_LegacyFileWithoutTask(t *testing.T) {
+	dir := t.TempDir()
+	s, err := storage.New(dir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	legacy := map[string]any{
+		"project_id": "proj-1",
+		"started_at": time.Now().UTC().Format(time.RFC3339),
+	}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("failed to marshal legacy timer: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "active_timer.json"), data, 0600); err != nil {
+		t.Fatalf("failed to seed legacy timer file: %v", err)
+	}
+
+	loaded, err := s.LoadActiveTimer()
+	if err != nil {
+		t.Fatalf("LoadActiveTimer failed: %v", err)
+	}
+	if loaded == nil {
+		t.Fatal("expected non-nil timer")
+	}
+	if loaded.Task != "" {
+		t.Errorf("expected empty legacy task, got %q", loaded.Task)
 	}
 }
 

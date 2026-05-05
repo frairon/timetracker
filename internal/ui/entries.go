@@ -24,25 +24,25 @@ func (m Model) renderEntries() string {
 
 	var timerLine string
 	if m.timer != nil && m.timer.ProjectID == project.ID {
-		timerLine = styleTimerBadge.Render(fmt.Sprintf(" ⏱  Running: %s  press space to stop ", formatDuration(m.timer.Elapsed())))
+		timerLine = styleTimerBadge.Render(fmt.Sprintf(" ⏱  Running: %s  %s  press space to stop ", m.timer.Task, formatDuration(m.timer.Elapsed())))
 	}
 
 	if len(entries) == 0 && timerLine == "" {
 		return lipgloss.JoinVertical(lipgloss.Left,
 			titleLine,
-			styleEmpty.Render("No entries yet.\n\nPress n to add a manual entry, or s to start the timer."),
+			styleEmpty.Render("No entries yet.\n\nPress n to add a manual entry, or s to start a timer with a task."),
 		)
 	}
 
 	cols := entryCols(m.width)
 	header := styleTableHeader.Width(m.width).Render(
-		entryRow("DATE", "DESCRIPTION", "DURATION", cols),
+		entryRow("DATE", "TASK", "DURATION", cols),
 	)
 
 	rows := make([]string, len(entries))
 	for i, e := range entries {
 		date := e.StartTime.Local().Format("2006-01-02 15:04")
-		row := entryRow(date, e.Description, formatSeconds(e.DurationSeconds), cols)
+		row := entryRow(date, e.Task, formatSeconds(e.DurationSeconds), cols)
 		style := styleNormalRow
 		if i == m.selectedEntryIdx {
 			style = styleSelectedRow
@@ -94,7 +94,8 @@ func (m Model) handleEntriesKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setStatus("A timer is already running. Stop it first (space).", true)
 			return m, nil
 		}
-		return m, m.buildStartTimerCmd()
+		m.openTimerForm()
+		return m, nil
 
 	case key.Matches(msg, keys.Stop):
 		if m.timer == nil {
@@ -121,8 +122,9 @@ func (m Model) handleEntriesKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) openEntryForm() {
 	m.formTitle = "New Entry — " + m.projects[m.selectedProjectIdx].Name
+	m.formLabels = []string{"Task", "Duration (e.g. 1h30m, 45m, 2h)"}
 	m.formInputs = newInputs([]inputSpec{
-		{placeholder: "Description (optional)…", charLimit: 200},
+		{placeholder: "Task…", charLimit: 200},
 		{placeholder: "Duration, e.g. 1h30m or 45m…", charLimit: 20},
 	})
 	m.formFocusIdx = 0
@@ -130,17 +132,26 @@ func (m *Model) openEntryForm() {
 	m.view = viewEntryForm
 }
 
+func (m *Model) openTimerForm() {
+	m.formTitle = "Start Timer — " + m.projects[m.selectedProjectIdx].Name
+	m.formLabels = []string{"Task"}
+	m.formInputs = newInputs([]inputSpec{{placeholder: "Task…", charLimit: 200}})
+	m.formFocusIdx = 0
+	m.formSubmit = m.buildStartTimerFn()
+	m.view = viewTimerForm
+}
+
 func (m *Model) buildCreateEntryFn() func(values []string) tea.Msg {
 	store := m.store
 	projectID := m.currentProjectID()
 	existing := m.entries
 	return func(values []string) tea.Msg {
-		desc := strings.TrimSpace(values[0])
+		task := strings.TrimSpace(values[0])
 		dur, err := parseDuration(strings.TrimSpace(values[1]))
 		if err != nil {
 			return errMsg{fmt.Errorf("invalid duration: %w", err)}
 		}
-		e, err := domain.NewTimeEntry(projectID, desc, nowUTC(), dur)
+		e, err := domain.NewTimeEntry(projectID, task, nowUTC(), dur)
 		if err != nil {
 			return errMsg{err}
 		}
@@ -152,11 +163,15 @@ func (m *Model) buildCreateEntryFn() func(values []string) tea.Msg {
 	}
 }
 
-func (m *Model) buildStartTimerCmd() tea.Cmd {
+func (m *Model) buildStartTimerFn() func(values []string) tea.Msg {
 	store := m.store
 	projectID := m.currentProjectID()
-	return func() tea.Msg {
-		t := domain.NewActiveTimer(projectID, nowUTC())
+	return func(values []string) tea.Msg {
+		task := strings.TrimSpace(values[0])
+		t, err := domain.NewActiveTimer(projectID, task, nowUTC())
+		if err != nil {
+			return errMsg{err}
+		}
 		if err := store.SaveActiveTimer(&t); err != nil {
 			return errMsg{err}
 		}
@@ -169,7 +184,7 @@ func (m *Model) buildStopTimerCmd() tea.Cmd {
 	timer := m.timer
 	existing := m.entries
 	return func() tea.Msg {
-		entry, err := timer.ToEntry("", nowUTC())
+		entry, err := timer.ToEntry(nowUTC())
 		if err != nil {
 			return errMsg{err}
 		}
