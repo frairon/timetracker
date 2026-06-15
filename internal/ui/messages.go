@@ -26,6 +26,11 @@ type entryDeletedMsg struct {
 	entries []domain.TimeEntry
 }
 
+type entryUpdatedMsg struct {
+	entry   domain.TimeEntry
+	entries []domain.TimeEntry
+}
+
 type timerStartedMsg struct {
 	timer domain.ActiveTimer
 }

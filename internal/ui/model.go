@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/frairon/timetracker/internal/browser"
 	"github.com/frairon/timetracker/internal/domain"
+	"github.com/frairon/timetracker/internal/menubar"
 	"github.com/frairon/timetracker/internal/notify"
 	"github.com/frairon/timetracker/internal/report"
 	"github.com/frairon/timetracker/internal/storage"
@@ -85,6 +86,10 @@ type Model struct {
 	statusText  string
 	statusIsErr bool
 	statusAt    time.Time
+
+	// MenuBarUpdates receives timer state on every tick and on timer start/stop.
+	// A nil channel is silently ignored.
+	MenuBarUpdates chan<- menubar.TimerState
 }
 
 // New initialises the model by loading all data from the store.
@@ -127,6 +132,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tickMsg:
+		m.pushMenuBarState()
 		return m, tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 
 	case errMsg:
@@ -153,6 +159,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.timer = &msg.timer
 		m.view = viewEntries
 		m.setStatus("Timer started.", false)
+		m.pushMenuBarState()
 		_ = m.notify.Notify("tt — timer started", fmt.Sprintf("%s: %s", m.projectName(msg.timer.ProjectID), msg.timer.Task))
 		return m, nil
 
@@ -161,6 +168,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.entries = msg.all
 		m.view = viewEntries
 		m.setStatus(fmt.Sprintf("Timer stopped — %s logged.", formatSeconds(msg.entry.DurationSeconds)), false)
+		m.pushMenuBarState()
 		_ = m.notify.Notify("tt — timer stopped", fmt.Sprintf("%s: %s", m.projectName(msg.entry.ProjectID), formatSeconds(msg.entry.DurationSeconds)))
 		return m, nil
 
@@ -185,6 +193,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.view = viewEntries
 		m.setStatus("Entry deleted.", false)
+		return m, nil
+
+	case entryUpdatedMsg:
+		m.entries = msg.entries
+		m.view = viewEntries
+		m.setStatus("Entry updated.", false)
 		return m, nil
 
 	case tea.KeyMsg:
@@ -263,7 +277,7 @@ func (m Model) renderFooter() string {
 	case viewProjects:
 		hint = "↑/↓ navigate  •  enter open  •  n new  •  d delete  •  ? help  •  q quit"
 	case viewEntries:
-		hint = "↑/↓ navigate  •  n new entry  •  s start with task  •  r report  •  space stop  •  d delete  •  esc back  •  q quit"
+		hint = "↑/↓ navigate  •  n new entry  •  s start  •  c continue  •  e edit  •  r report  •  space stop  •  d delete  •  esc back  •  q quit"
 	case viewProjectForm, viewEntryForm, viewTimerForm:
 		hint = "tab next field  •  enter submit  •  esc cancel"
 	case viewConfirmDelete:
@@ -302,6 +316,26 @@ func (m Model) currentProjectID() string {
 
 func (m *Model) setStatus(text string, isErr bool) {
 	m.statusText, m.statusIsErr, m.statusAt = text, isErr, time.Now()
+}
+
+// pushMenuBarState sends the current timer state to MenuBarUpdates if the channel is set.
+func (m *Model) pushMenuBarState() {
+	if m.MenuBarUpdates == nil {
+		return
+	}
+	var state menubar.TimerState
+	if m.timer != nil {
+		state = menubar.TimerState{
+			Running: true,
+			Project: m.projectName(m.timer.ProjectID),
+			Task:    m.timer.Task,
+		}
+	}
+	select {
+	case m.MenuBarUpdates <- state:
+	default:
+		// Non-blocking: drop the update if the receiver is busy.
+	}
 }
 
 // formatDuration formats a duration as h:mm:ss or m:ss.

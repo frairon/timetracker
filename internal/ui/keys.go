@@ -6,18 +6,20 @@ package ui
 import "github.com/charmbracelet/bubbles/key"
 
 type keyMap struct {
-	Up      key.Binding
-	Down    key.Binding
-	Select  key.Binding
-	New     key.Binding
-	Delete  key.Binding
-	Report  key.Binding
-	Start   key.Binding
-	Stop    key.Binding
-	Back    key.Binding
-	Help    key.Binding
-	Quit    key.Binding
-	Confirm key.Binding
+	Up       key.Binding
+	Down     key.Binding
+	Select   key.Binding
+	New      key.Binding
+	Delete   key.Binding
+	Report   key.Binding
+	Start    key.Binding
+	Stop     key.Binding
+	Continue key.Binding
+	Edit     key.Binding
+	Back     key.Binding
+	Help     key.Binding
+	Quit     key.Binding
+	Confirm  key.Binding
 }
 
 var keys = keyMap{
@@ -52,6 +54,14 @@ var keys = keyMap{
 	Stop: key.NewBinding(
 		key.WithKeys(" "),
 		key.WithHelp("space", "stop timer"),
+	),
+	Continue: key.NewBinding(
+		key.WithKeys("c"),
+		key.WithHelp("c", "continue timer"),
+	),
+	Edit: key.NewBinding(
+		key.WithKeys("e"),
+		key.WithHelp("e", "edit entry"),
 	),
 	Back: key.NewBinding(
 		key.WithKeys("esc"),

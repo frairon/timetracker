@@ -14,6 +14,7 @@ import (
 type inputSpec struct {
 	placeholder string
 	charLimit   int
+	value       string // pre-filled initial value
 }
 
 // newInputs builds a slice of textinput.Model from specs, focusing the first.
@@ -23,6 +24,9 @@ func newInputs(specs []inputSpec) []textinput.Model {
 		inp := textinput.New()
 		inp.Placeholder = spec.placeholder
 		inp.CharLimit = spec.charLimit
+		if spec.value != "" {
+			inp.SetValue(spec.value)
+		}
 		if i == 0 {
 			inp.Focus()
 		}

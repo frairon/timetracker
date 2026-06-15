@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/frairon/timetracker/internal/domain"
+	"github.com/frairon/timetracker/internal/menubar"
 	"github.com/frairon/timetracker/internal/notify"
 	"github.com/frairon/timetracker/internal/storage"
 )
@@ -237,6 +238,198 @@ func TestBuildStartTimerFn_RejectsEmptyTask(t *testing.T) {
 	}
 }
 
+func TestHandleEntriesKey_ContinueStartsTimerWithSameTask(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	entry := domain.TimeEntry{ID: "entry-1", ProjectID: "proj-1", Task: "Fix bug", DurationSeconds: 3600}
+	m := Model{
+		view:             viewEntries,
+		store:            store,
+		projects:         []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		entries:          []domain.TimeEntry{entry},
+		selectedEntryIdx: 0,
+	}
+
+	updated, cmd := m.handleEntriesKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if cmd == nil {
+		t.Fatal("expected a command to be returned for continue")
+	}
+	next := updated.(Model)
+	if next.view != viewEntries {
+		t.Fatalf("expected to stay in entries view, got %v", next.view)
+	}
+
+	msg := cmd()
+	timerMsg, ok := msg.(timerStartedMsg)
+	if !ok {
+		t.Fatalf("expected timerStartedMsg, got %T: %v", msg, msg)
+	}
+	if timerMsg.timer.Task != "Fix bug" {
+		t.Errorf("expected task 'Fix bug', got %q", timerMsg.timer.Task)
+	}
+	if timerMsg.timer.ProjectID != "proj-1" {
+		t.Errorf("expected project 'proj-1', got %q", timerMsg.timer.ProjectID)
+	}
+}
+
+func TestHandleEntriesKey_ContinueBlockedWhenTimerRunning(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	running := &domain.ActiveTimer{ProjectID: "proj-1", Task: "Other task", StartedAt: time.Now().UTC()}
+	entry := domain.TimeEntry{ID: "entry-1", ProjectID: "proj-1", Task: "Fix bug", DurationSeconds: 3600}
+	m := Model{
+		view:             viewEntries,
+		store:            store,
+		projects:         []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		entries:          []domain.TimeEntry{entry},
+		selectedEntryIdx: 0,
+		timer:            running,
+	}
+
+	updated, cmd := m.handleEntriesKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if cmd != nil {
+		t.Fatal("expected no command when timer is already running")
+	}
+	next := updated.(Model)
+	if !next.statusIsErr {
+		t.Fatal("expected error status when timer is already running")
+	}
+}
+
+func TestHandleEntriesKey_EditOpensFormWithPrefill(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	entry := domain.TimeEntry{ID: "entry-1", ProjectID: "proj-1", Task: "Write docs", DurationSeconds: 5400}
+	m := Model{
+		view:             viewEntries,
+		store:            store,
+		projects:         []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		entries:          []domain.TimeEntry{entry},
+		selectedEntryIdx: 0,
+	}
+
+	updated, cmd := m.handleEntriesKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	if cmd != nil {
+		t.Fatal("expected no command when opening edit form")
+	}
+	next := updated.(Model)
+	if next.view != viewEntryForm {
+		t.Fatalf("expected viewEntryForm, got %v", next.view)
+	}
+	if len(next.formInputs) != 2 {
+		t.Fatalf("expected 2 form inputs, got %d", len(next.formInputs))
+	}
+	if next.formInputs[0].Value() != "Write docs" {
+		t.Errorf("expected task pre-filled as 'Write docs', got %q", next.formInputs[0].Value())
+	}
+	if next.formInputs[1].Value() != "1h30m" {
+		t.Errorf("expected duration pre-filled as '1h30m', got %q", next.formInputs[1].Value())
+	}
+}
+
+func TestBuildEditEntryFn_UpdatesEntryInStore(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	entry := domain.TimeEntry{ID: "entry-1", ProjectID: "proj-1", Task: "Old task", DurationSeconds: 3600}
+	if err := store.SaveEntries([]domain.TimeEntry{entry}); err != nil {
+		t.Fatalf("failed to save entries: %v", err)
+	}
+
+	m := Model{
+		store:    store,
+		entries:  []domain.TimeEntry{entry},
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+	}
+
+	msg := m.buildEditEntryFn("entry-1")([]string{"New task", "2h"})
+	updateMsg, ok := msg.(entryUpdatedMsg)
+	if !ok {
+		t.Fatalf("expected entryUpdatedMsg, got %T: %v", msg, msg)
+	}
+	if updateMsg.entry.Task != "New task" {
+		t.Errorf("expected updated task 'New task', got %q", updateMsg.entry.Task)
+	}
+	if updateMsg.entry.DurationSeconds != 7200 {
+		t.Errorf("expected 7200 duration seconds, got %d", updateMsg.entry.DurationSeconds)
+	}
+	if updateMsg.entry.ID != "entry-1" {
+		t.Errorf("expected same entry ID 'entry-1', got %q", updateMsg.entry.ID)
+	}
+}
+
+func TestBuildEditEntryFn_RejectsInvalidDuration(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	entry := domain.TimeEntry{ID: "entry-1", ProjectID: "proj-1", Task: "Task", DurationSeconds: 3600}
+	m := Model{
+		store:   store,
+		entries: []domain.TimeEntry{entry},
+	}
+
+	msg := m.buildEditEntryFn("entry-1")([]string{"Task", "notaduration"})
+	_, ok := msg.(errMsg)
+	if !ok {
+		t.Fatalf("expected errMsg for invalid duration, got %T", msg)
+	}
+}
+
+func TestFormatDurationForEdit(t *testing.T) {
+	cases := []struct {
+		secs     int64
+		expected string
+	}{
+		{3600, "1h"},
+		{5400, "1h30m"},
+		{90, "1m30s"},
+		{45, "45s"},
+		{3661, "1h1m1s"},
+		{0, "0s"},
+	}
+	for _, tc := range cases {
+		got := formatDurationForEdit(tc.secs)
+		if got != tc.expected {
+			t.Errorf("formatDurationForEdit(%d) = %q, want %q", tc.secs, got, tc.expected)
+		}
+	}
+}
+
+func TestUpdate_EntryUpdatedSetsStatus(t *testing.T) {
+	m := Model{
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		entries:  []domain.TimeEntry{{ID: "e1", ProjectID: "proj-1", Task: "Task", DurationSeconds: 3600}},
+	}
+
+	updated, _ := m.Update(entryUpdatedMsg{
+		entry:   domain.TimeEntry{ID: "e1", ProjectID: "proj-1", Task: "Updated", DurationSeconds: 7200},
+		entries: []domain.TimeEntry{{ID: "e1", ProjectID: "proj-1", Task: "Updated", DurationSeconds: 7200}},
+	})
+	next := updated.(Model)
+	if next.view != viewEntries {
+		t.Fatalf("expected viewEntries after update, got %v", next.view)
+	}
+	if next.statusText != "Entry updated." {
+		t.Errorf("expected status 'Entry updated.', got %q", next.statusText)
+	}
+	if next.statusIsErr {
+		t.Error("expected non-error status")
+	}
+}
+
 func TestUpdate_TimerStartedSendsNotification(t *testing.T) {
 	notifier := &recordingNotifier{}
 	m := Model{
@@ -259,5 +452,115 @@ func TestUpdate_TimerStartedSendsNotification(t *testing.T) {
 	}
 	if notifier.body != "Alpha: review PR" {
 		t.Fatalf("unexpected notification body: %q", notifier.body)
+	}
+}
+
+func TestPushMenuBarState_IdleWhenNoTimer(t *testing.T) {
+	ch := make(chan menubar.TimerState, 1)
+	m := Model{
+		projects:       []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		MenuBarUpdates: ch,
+	}
+	m.pushMenuBarState()
+
+	select {
+	case state := <-ch:
+		if state.Running {
+			t.Error("expected Running=false when no timer is set")
+		}
+	default:
+		t.Fatal("expected a state to be pushed to MenuBarUpdates")
+	}
+}
+
+func TestPushMenuBarState_RunningWhenTimerSet(t *testing.T) {
+	ch := make(chan menubar.TimerState, 1)
+	timer := &domain.ActiveTimer{ProjectID: "proj-1", Task: "Fix bug", StartedAt: time.Now().UTC()}
+	m := Model{
+		projects:       []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		timer:          timer,
+		MenuBarUpdates: ch,
+	}
+	m.pushMenuBarState()
+
+	select {
+	case state := <-ch:
+		if !state.Running {
+			t.Error("expected Running=true when timer is set")
+		}
+		if state.Project != "Alpha" {
+			t.Errorf("expected Project='Alpha', got %q", state.Project)
+		}
+		if state.Task != "Fix bug" {
+			t.Errorf("expected Task='Fix bug', got %q", state.Task)
+		}
+	default:
+		t.Fatal("expected a state to be pushed to MenuBarUpdates")
+	}
+}
+
+func TestPushMenuBarState_NilChannelDoesNotPanic(t *testing.T) {
+	m := Model{
+		projects: []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+	}
+	// Must not panic when MenuBarUpdates is nil.
+	m.pushMenuBarState()
+}
+
+func TestUpdate_TimerStartedPushesMenuBarState(t *testing.T) {
+	ch := make(chan menubar.TimerState, 4)
+	notifier := &recordingNotifier{}
+	m := Model{
+		notify:         notifier,
+		projects:       []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		MenuBarUpdates: ch,
+	}
+
+	timer, err := domain.NewActiveTimer("proj-1", "review PR", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("failed to create timer: %v", err)
+	}
+
+	m.Update(timerStartedMsg{timer: timer})
+
+	select {
+	case state := <-ch:
+		if !state.Running {
+			t.Error("expected Running=true after timer started")
+		}
+		if state.Task != "review PR" {
+			t.Errorf("expected Task='review PR', got %q", state.Task)
+		}
+	default:
+		t.Fatal("expected menu bar state after timer started")
+	}
+}
+
+func TestUpdate_TimerStoppedPushesIdleMenuBarState(t *testing.T) {
+	ch := make(chan menubar.TimerState, 4)
+	notifier := &recordingNotifier{}
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	timer := &domain.ActiveTimer{ProjectID: "proj-1", Task: "review PR", StartedAt: time.Now().UTC().Add(-time.Hour)}
+	m := Model{
+		notify:         notifier,
+		store:          store,
+		projects:       []domain.Project{{ID: "proj-1", Name: "Alpha"}},
+		timer:          timer,
+		MenuBarUpdates: ch,
+	}
+
+	entry, _ := timer.ToEntry(time.Now().UTC())
+	m.Update(timerStoppedMsg{entry: entry, all: []domain.TimeEntry{entry}})
+
+	select {
+	case state := <-ch:
+		if state.Running {
+			t.Error("expected Running=false after timer stopped")
+		}
+	default:
+		t.Fatal("expected menu bar state after timer stopped")
 	}
 }

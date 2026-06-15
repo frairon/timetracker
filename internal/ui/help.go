@@ -37,6 +37,8 @@ func (m Model) renderHelp() string {
 				{"n", "new manual entry with task"},
 				{"r", "generate HTML report"},
 				{"s", "start timer with task"},
+				{"c", "continue timer from selected entry"},
+				{"e", "edit selected entry"},
 				{"space", "stop running timer"},
 				{"d", "delete selected entry"},
 			},
